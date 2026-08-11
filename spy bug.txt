@@ -1,0 +1,234 @@
+```cpp
+/*
+ * Arduino Voice Recorder
+ * ----------------------
+ * Project: Arduino Voice Recorder for Spy Bug Voice Recording
+ *
+ * Hardware:
+ * - Arduino Nano
+ * - MAX9814 / KY-038 Microphone Module
+ * - SD Card Module
+ *
+ * Connections:
+ * Microphone OUT -> A0
+ * SD CS         -> D10
+ * SD MOSI       -> D11
+ * SD MISO       -> D12
+ * SD SCK        -> D13
+ *
+ * The microphone signal is sampled through the Arduino's
+ * analog input and stored as a WAV audio file on the SD card.
+ */
+
+#include <SPI.h>
+#include <SD.h>
+
+// -----------------------------
+// Pin Configuration
+// -----------------------------
+
+const int MIC_PIN = A0;
+const int SD_CS_PIN = 10;
+
+// -----------------------------
+// Audio Configuration
+// -----------------------------
+
+const unsigned long SAMPLE_RATE = 8000;
+const unsigned long RECORD_TIME = 10;
+
+// Number of samples to record
+const unsigned long TOTAL_SAMPLES =
+    SAMPLE_RATE * RECORD_TIME;
+
+// -----------------------------
+// File Configuration
+// -----------------------------
+
+File audioFile;
+
+const char *FILE_NAME = "RECORD.WAV";
+
+// -----------------------------
+// WAV Header
+// -----------------------------
+
+void writeWavHeader(File &file, unsigned long dataSize)
+{
+    unsigned long fileSize = dataSize + 36;
+
+    file.seek(0);
+
+    // RIFF
+    file.write('R');
+    file.write('I');
+    file.write('F');
+    file.write('F');
+
+    // File size - 8
+    file.write((byte)(fileSize));
+    file.write((byte)(fileSize >> 8));
+    file.write((byte)(fileSize >> 16));
+    file.write((byte)(fileSize >> 24));
+
+    // WAVE
+    file.write('W');
+    file.write('A');
+    file.write('V');
+    file.write('E');
+
+    // fmt
+    file.write('f');
+    file.write('m');
+    file.write('t');
+    file.write(' ');
+
+    // Subchunk1Size = 16
+    file.write((byte)16);
+    file.write((byte)0);
+    file.write((byte)0);
+    file.write((byte)0);
+
+    // Audio format = 1 (PCM)
+    file.write((byte)1);
+    file.write((byte)0);
+
+    // Number of channels = 1 (Mono)
+    file.write((byte)1);
+    file.write((byte)0);
+
+    // Sample rate
+    file.write((byte)(SAMPLE_RATE));
+    file.write((byte)(SAMPLE_RATE >> 8));
+    file.write((byte)(SAMPLE_RATE >> 16));
+    file.write((byte)(SAMPLE_RATE >> 24));
+
+    // Byte rate
+    unsigned long byteRate = SAMPLE_RATE;
+
+    file.write((byte)(byteRate));
+    file.write((byte)(byteRate >> 8));
+    file.write((byte)(byteRate >> 16));
+    file.write((byte)(byteRate >> 24));
+
+    // Block align = 1
+    file.write((byte)1);
+    file.write((byte)0);
+
+    // Bits per sample = 8
+    file.write((byte)8);
+    file.write((byte)0);
+
+    // data
+    file.write('d');
+    file.write('a');
+    file.write('t');
+    file.write('a');
+
+    // Data size
+    file.write((byte)(dataSize));
+    file.write((byte)(dataSize >> 8));
+    file.write((byte)(dataSize >> 16));
+    file.write((byte)(dataSize >> 24));
+}
+
+// -----------------------------
+// Setup
+// -----------------------------
+
+void setup()
+{
+    Serial.begin(9600);
+
+    Serial.println("Arduino Voice Recorder");
+    Serial.println("----------------------");
+
+    // Configure microphone input
+    pinMode(MIC_PIN, INPUT);
+
+    // Initialize SD card
+    Serial.println("Initializing SD card...");
+
+    if (!SD.begin(SD_CS_PIN))
+    {
+        Serial.println("SD card initialization failed!");
+        return;
+    }
+
+    Serial.println("SD card initialized.");
+
+    // Delete old recording if it exists
+    if (SD.exists(FILE_NAME))
+    {
+        SD.remove(FILE_NAME);
+    }
+
+    // Open file for writing
+    audioFile = SD.open(FILE_NAME, FILE_WRITE);
+
+    if (!audioFile)
+    {
+        Serial.println("Could not create audio file!");
+        return;
+    }
+
+    // Reserve space for WAV header
+    for (int i = 0; i < 44; i++)
+    {
+        audioFile.write((byte)0);
+    }
+
+    Serial.println("Recording started...");
+
+    unsigned long startTime = micros();
+
+    // -----------------------------
+    // Record Audio
+    // -----------------------------
+
+    for (unsigned long i = 0; i < TOTAL_SAMPLES; i++)
+    {
+        // Read microphone signal
+        int microphoneValue = analogRead(MIC_PIN);
+
+        /*
+         * Convert 10-bit ADC value (0-1023)
+         * into 8-bit audio value (0-255).
+         */
+        byte audioSample = microphoneValue >> 2;
+
+        audioFile.write(audioSample);
+
+        // Maintain approximately 8 kHz sampling rate
+        unsigned long targetTime =
+            startTime + ((i + 1) * 1000000UL) / SAMPLE_RATE;
+
+        while (micros() < targetTime)
+        {
+            // Wait for next sample
+        }
+    }
+
+    // -----------------------------
+    // Finish Recording
+    // -----------------------------
+
+    unsigned long dataSize = TOTAL_SAMPLES;
+
+    writeWavHeader(audioFile, dataSize);
+
+    audioFile.close();
+
+    Serial.println("Recording completed.");
+    Serial.println("Audio saved as RECORD.WAV");
+}
+
+// -----------------------------
+// Main Loop
+// -----------------------------
+
+void loop()
+{
+    // Recording is performed once during setup().
+}
+```
